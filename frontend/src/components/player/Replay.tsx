@@ -3,7 +3,7 @@ import { useT } from '../../i18n';
 import { errorMessage } from '../../lib/bridge';
 import { clockTime, iptvApi, KEEP_CONTEXT, type IptvProgramme, type IptvReplayInfo } from '../../lib/iptv';
 import { Icon } from '../icons/Icon';
-import type { PlayerController } from './usePlayer';
+import { useTicker, type PlayerController } from './usePlayer';
 import { FlatSlider } from './Scrubber';
 
 /** Re-renders every 30 s so programme states move. */
@@ -32,11 +32,16 @@ function dayStart(now: number, offset: number): number {
 export const ReplayBar: React.FC<{ ctl: PlayerController }> = ({ ctl }) => {
   const tr = useT();
   const s = ctl.snap;
+  const clock = ctl.clock;
   const total = s.duration > 0 ? s.duration : 0;
   const [dragging, setDragging] = useState<number | null>(null);
+  // snap.timePos only moves the layout on a seek; the clock is the live
+  // playhead between mpv's reports, as on the file scrubber.
+  const [, setTick] = useState(0);
+  useTicker(() => setTick((n) => (n + 1) % 1000000));
   const startMs = s.replayStartMs ?? 0;
   const stopMs = s.replayStopMs ?? 0;
-  const shown = dragging !== null ? dragging : Math.max(0, Math.min(total, s.timePos));
+  const shown = dragging !== null ? dragging : Math.max(0, Math.min(total, clock.now()));
   const commit = () => {
     if (dragging === null) return;
     const v = dragging;
