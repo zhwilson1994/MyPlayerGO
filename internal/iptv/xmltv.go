@@ -286,7 +286,7 @@ func ParseXMLTV(r io.Reader, want GuideWant, from, to time.Time) (Guide, error) 
 				list[i].Stop = list[i+1].Start
 			}
 		}
-		g.Programmes[k] = dedupe(list)
+		g.Programmes[k] = mergeMidnight(dedupe(list))
 	}
 	return g, nil
 }
@@ -309,6 +309,43 @@ func pick(list []langText) string {
 		}
 	}
 	return list[0].Text
+}
+
+// mergeMidnight joins the two halves of a programme some guides split at
+// midnight (23:52-00:00 and 00:00-00:34 with the same title): the second
+// half alone would be a few-minute programme starting at 00:00 that misses
+// the film's real start. Only same-titled entries touching local midnight
+// are joined; back-to-back programmes with the same title during the day
+// stay as the guide lists them.
+func mergeMidnight(list []Programme) []Programme {
+	if len(list) < 2 {
+		return list
+	}
+	out := list[:1]
+	for _, p := range list[1:] {
+		last := &out[len(out)-1]
+		if last.Stop == p.Start && strings.TrimSpace(last.Title) != "" &&
+			strings.TrimSpace(last.Title) == strings.TrimSpace(p.Title) && isLocalMidnight(p.Start) && p.Stop > p.Start {
+			if p.Stop > last.Stop {
+				last.Stop = p.Stop
+			}
+			if last.Desc == "" {
+				last.Desc = p.Desc
+			}
+			if last.Category == "" {
+				last.Category = p.Category
+			}
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+func isLocalMidnight(ms int64) bool {
+	t := time.UnixMilli(ms).Local()
+	h, m, s := t.Clock()
+	return h == 0 && m == 0 && s == 0 && t.Nanosecond() == 0
 }
 
 func dedupe(list []Programme) []Programme {
