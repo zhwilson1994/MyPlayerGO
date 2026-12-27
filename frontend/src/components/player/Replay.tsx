@@ -185,13 +185,13 @@ export const GuideCard: React.FC<{ ctl: PlayerController; maxH: number; onClose?
         <div className="t-xs px-4 py-5 text-white/45">{tr('iptv.player.replayNoGuide')}</div>
       ) : (
         <>
-          <div className="scroll-area flex shrink-0 items-center gap-1 overflow-x-auto px-3 pb-2" style={{ scrollbarGutter: 'auto' }}>
+          <div className="grid shrink-0 gap-1 px-3 pb-2" style={{ gridTemplateColumns: `repeat(${Math.max(1, tabs.length)}, minmax(0, 1fr))` }}>
             {tabs.map((off) => (
               <button
                 key={off}
                 type="button"
                 onClick={() => setDay(off)}
-                className={`ease-ui t-xs t-num h-7 shrink-0 rounded-full px-2.5 font-medium ${day === off ? 'text-white' : 'text-white/50 hover:text-white/80'}`}
+                className={`ease-ui t-xs t-num h-7 w-full min-w-0 rounded-full px-0 text-center font-medium ${day === off ? 'text-white' : 'text-white/50 hover:text-white/80'}`}
                 style={{ background: day === off ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.06)' }}
               >
                 {dayLabel(off)}
