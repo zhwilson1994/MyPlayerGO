@@ -204,7 +204,7 @@ func (a *AppAPI) replayProgramme(c iptv.Channel, p iptv.Programme, group string)
 	if title == "" {
 		title = c.Name
 	}
-	snap, err := a.PlayMedia(mpv.PlayRequest{
+	snap, err := a.playMedia(context.Background(), mpv.PlayRequest{
 		Path:          url,
 		DisplayPath:   url,
 		Title:         title,
@@ -216,7 +216,7 @@ func (a *AppAPI) replayProgramme(c iptv.Channel, p iptv.Programme, group string)
 		ReplayFromMs:  p.Start,
 		UserAgent:     c.UserAgent,
 		Referrer:      c.Referrer,
-	})
+	}, nil, false, false)
 	if err == nil {
 		a.iptv().MarkWatched(c.ID, group)
 	}

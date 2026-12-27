@@ -173,8 +173,16 @@ func (a *AppAPI) playerShell() *playerShell {
 }
 
 // ensurePlayerWindow returns the live player window, creating it (and its
-// video surface and hidden full-screen overlay) when needed.
+// video surface and hidden full-screen overlay) when needed, and brings it
+// forward.
 func (a *AppAPI) ensurePlayerWindow(title string) (*mygo.Window, *winx.VideoHost, error) {
+	return a.ensurePlayerWindowEx(title, true)
+}
+
+// ensurePlayerWindowEx is ensurePlayerWindow; raise false leaves a window
+// that already exists where it is (background, minimised), as a playlist
+// going on to its next file should not pull the player to the front.
+func (a *AppAPI) ensurePlayerWindowEx(title string, raise bool) (*mygo.Window, *winx.VideoHost, error) {
 	ps := a.playerShell()
 	// A player window that just closed finishes stopping mpv in the
 	// background: a new one waits for that, or the old Stop would end it.
@@ -192,11 +200,13 @@ func (a *AppAPI) ensurePlayerWindow(title string) (*mygo.Window, *winx.VideoHost
 		w, h := ps.win, ps.host
 		ps.mu.Unlock()
 		w.SetTitle(windowTitle(title))
-		if w.IsMinimized() {
-			w.Restore()
+		if raise {
+			if w.IsMinimized() {
+				w.Restore()
+			}
+			w.Show()
+			w.Focus()
 		}
-		w.Show()
-		w.Focus()
 		return w, h, nil
 	}
 	ps.mu.Unlock()
@@ -1044,17 +1054,20 @@ func containerOf(p string) string {
 
 // PlayMedia opens req in the player window.
 func (a *AppAPI) PlayMedia(req mpv.PlayRequest) (mpv.LiveSnapshot, error) {
-	return a.playMedia(context.Background(), req, nil, false)
+	return a.playMedia(context.Background(), req, nil, false, true)
 }
 
 // PlayMediaFrom is PlayMedia for a file of the list the page shows, which
 // becomes the playlist.
 func (a *AppAPI) PlayMediaFrom(req mpv.PlayRequest, list []PlaylistItem) (mpv.LiveSnapshot, error) {
-	return a.playMedia(context.Background(), req, list, false)
+	return a.playMedia(context.Background(), req, list, false, true)
 }
 
-// playMedia: listed says the playlist itself plays req, and stays.
-func (a *AppAPI) playMedia(ctx context.Context, req mpv.PlayRequest, list []PlaylistItem, listed bool) (mpv.LiveSnapshot, error) {
+// playMedia: listed says the playlist itself plays req, and stays. raise
+// brings an existing player window to the front (opening something on
+// purpose); the playlist moving on to its next file passes false so the
+// window stays where it was.
+func (a *AppAPI) playMedia(ctx context.Context, req mpv.PlayRequest, list []PlaylistItem, listed bool, raise bool) (mpv.LiveSnapshot, error) {
 	if !a.mpv.Available() {
 		return mpv.LiveSnapshot{}, errors.New(i18n.T("mpv.err.notFound"))
 	}
@@ -1084,7 +1097,7 @@ func (a *AppAPI) playMedia(ctx context.Context, req mpv.PlayRequest, list []Play
 	} else if req.Title == "" || req.Title == filepath.Base(req.DisplayPath) {
 		req.Title = vfs.PrettyTitle(filepath.Base(req.DisplayPath))
 	}
-	_, host, err := a.ensurePlayerWindow(req.Title)
+	_, host, err := a.ensurePlayerWindowEx(req.Title, raise)
 	if err != nil {
 		return mpv.LiveSnapshot{}, err
 	}

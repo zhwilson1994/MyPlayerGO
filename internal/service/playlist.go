@@ -492,7 +492,7 @@ func (a *AppAPI) playListed(it PlaylistItem) {
 		return
 	}
 	go func() {
-		_, _ = a.playMedia(context.Background(), req, nil, true)
+		_, _ = a.playMedia(context.Background(), req, nil, true, false)
 		a.playlistChanged()
 	}()
 }
@@ -520,7 +520,7 @@ func (a *AppAPI) turnTo(req mpv.PlayRequest) {
 		if ctx.Err() != nil {
 			return
 		}
-		if _, err := a.playMedia(ctx, req, nil, true); err != nil {
+		if _, err := a.playMedia(ctx, req, nil, true, false); err != nil {
 			return
 		}
 		// Each one that began is seen.
