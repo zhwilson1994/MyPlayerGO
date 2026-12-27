@@ -208,7 +208,7 @@ func (a *AppAPI) SaveSettings(s store.SoftwareSettings) error {
 	if (s.EndAction != prev.EndAction || s.AutoNext != prev.AutoNext || s.MusicShuffle != prev.MusicShuffle || s.MusicRepeat != prev.MusicRepeat) && a.mpv.IsRunning() {
 		a.playlistSettings()
 	}
-	a.updatePrefsChanged(prev, a.store.Snapshot().Settings)
+	a.downloadPrefsChanged(prev, a.store.Snapshot().Settings)
 	a.settingsChanged("")
 	return err
 }

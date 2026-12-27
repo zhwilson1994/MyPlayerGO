@@ -185,7 +185,6 @@ func TestDefaultStateHasEnhanceExtension(t *testing.T) {
 func TestMigrate14Extensions(t *testing.T) {
 	st := DefaultState()
 	st.SchemaVersion = 13
-	st.Settings.UpdateCheckDays = 0
 	st.Extensions = []ExtensionItem{
 		{ID: "ext-bdj-menu", Name: "蓝光菜单运行时", Category: "runtime", Installed: true, Enabled: false},
 		{ID: "ext-hdr-falsecolor", Name: "HDR 分析", Category: "shader", Size: "650 KB", Installed: true, Enabled: true},
@@ -208,9 +207,6 @@ func TestMigrate14Extensions(t *testing.T) {
 	// 14 made it built in, 15 a download.
 	if h := ids["ext-hdr-falsecolor"]; h.Kind != "download" || h.Installed || h.Size == "内置" {
 		t.Fatalf("hdr: %+v", h)
-	}
-	if st.Settings.UpdateCheckDays != DefaultUpdateCheckDays {
-		t.Fatalf("check days %d", st.Settings.UpdateCheckDays)
 	}
 	// A name the user gave it stays.
 	st2 := DefaultState()

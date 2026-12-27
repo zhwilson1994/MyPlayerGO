@@ -45,7 +45,7 @@ func TestSettingScopesCoverEverySetting(t *testing.T) {
 		}
 	}
 	// Secrets and this PC's things never follow an account.
-	for _, k := range []string{"tmdbKey", "fileAssociation", "hwdecMode", "cacheSizeMb", "windowMaterial", "closeToTray", "multiInstance", "updateCheckOff", "screenshotFolder", "javaHomePath", "fallbackFont"} {
+	for _, k := range []string{"tmdbKey", "fileAssociation", "hwdecMode", "cacheSizeMb", "windowMaterial", "closeToTray", "multiInstance", "screenshotFolder", "javaHomePath", "fallbackFont"} {
 		if SettingScope(k) != ScopeMachine {
 			t.Errorf("%s should be this PC's", k)
 		}

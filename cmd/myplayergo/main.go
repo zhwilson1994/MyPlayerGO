@@ -134,7 +134,6 @@ func main() {
 		// Server statuses from an earlier run say nothing about now.
 		api.ResetServerStatus()
 		service.StartAgentAPI(api)
-		service.StartUpdater(api)
 		service.StartDownloads(api)
 		go api.AddToStartMenu()
 		if layout.Installed {

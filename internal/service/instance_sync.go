@@ -130,7 +130,7 @@ func (a *AppAPI) applySettingsPatch(origin string, p settingsPatch) error {
 	if (s.EndAction != prev.EndAction || s.AutoNext != prev.AutoNext || s.MusicShuffle != prev.MusicShuffle || s.MusicRepeat != prev.MusicRepeat) && a.mpv.IsRunning() {
 		a.playlistSettings()
 	}
-	a.updatePrefsChanged(prev, s)
+	a.downloadPrefsChanged(prev, s)
 	SettingsChangedEvent.Broadcast(a.settingsState())
 	a.settingsChanged(origin)
 	return err

@@ -2554,12 +2554,6 @@ export const SettingsView: React.FC = () => {
             <ExtensionList list={filteredExtensions} />
             {(extCategory === 'all' || extCategory === 'quality') && <PluginGroup picture={extCategory === 'quality'} />}
             <SettingGroup title={tr('settings.lab.groupUpdates')}>
-              <SettingRow
-                icon="sync"
-                label={tr('settings.lab.autoUpdateLabel')}
-                description={tr('settings.lab.autoUpdateDesc')}
-                control={<Switch checked={!settings.extAutoUpdateOff} onChange={(on) => updateSettings({ extAutoUpdateOff: !on })} ariaLabel={tr('settings.lab.autoUpdateLabel')} />}
-              />
               <InstallFileRow last />
             </SettingGroup>
           </>

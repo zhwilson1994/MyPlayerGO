@@ -158,7 +158,6 @@ func (a *AppAPI) copyThenRestart(src, dst string, skip func(string) bool, p stor
 	}
 	DataDirEvent.Broadcast(DataDirProgress{Phase: "restarting"})
 	time.Sleep(400 * time.Millisecond)
-	noApplyOnQuit.Store(true)
 	a.mpv.Stop()
 	if m := drives.Default.Load(); m != nil {
 		m.Close() // the old folder is deleted next

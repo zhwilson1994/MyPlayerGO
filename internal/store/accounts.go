@@ -75,7 +75,6 @@ var settingScopes = map[string]Scope{
 	"proxyMode": ScopeMachine, "proxyUrl": ScopeMachine,
 	"danmakuServer":  ScopeMachine, // its address holds a token
 	"subTransEngine": ScopeMachine, "subTransProtocol": ScopeMachine, "subTransBaseUrl": ScopeMachine, "subTransModel": ScopeMachine, "subTransKey": ScopeMachine,
-	"updateCheckOff": ScopeMachine, "updateCheckDays": ScopeMachine, "updateDownloadOff": ScopeMachine, "extAutoUpdateOff": ScopeMachine,
 	"downloadDir": ScopeMachine, "downloadConcurrency": ScopeMachine, "downloadLimitMBps": ScopeMachine,
 	"downloadKeepWhilePlaying": ScopeMachine, "downloadDeleteWatched": ScopeMachine,
 	// Whether this PC shows accounts at all (on once one is created), and

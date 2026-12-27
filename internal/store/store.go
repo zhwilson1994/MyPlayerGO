@@ -521,17 +521,6 @@ type SoftwareSettings struct {
 	// playback (Dolby Vision's enhancement layer, the app's subtitles and
 	// timeline), and the menu is a button away.
 	DiscMenuKeep bool `json:"discMenuKeep,omitempty"`
-	// 关于 › 更新 (this computer's, not synced): UpdateCheckOff stops the
-	// automatic checks (自动检查更新; the 检查更新 button still works),
-	// UpdateCheckDays is how often they run (1, 3 or 7 days), and
-	// UpdateDownloadOff stops downloading a newer version on its own
-	// (自动下载更新, which needs the automatic checks).
-	UpdateCheckOff    bool `json:"updateCheckOff,omitempty"`
-	UpdateCheckDays   int  `json:"updateCheckDays"`
-	UpdateDownloadOff bool `json:"updateDownloadOff,omitempty"`
-	// ExtAutoUpdateOff stops installed extensions from updating themselves
-	// (扩展插件 › 自动更新扩展; this computer's, not synced).
-	ExtAutoUpdateOff bool `json:"extAutoUpdateOff,omitempty"`
 	// 下载 (this computer's, not synced): DownloadDir is where downloads go
 	// ("" = Videos\MyPlayerGO), DownloadConcurrency how many run at once
 	// (1-3, 0 = 2), DownloadLimitMBps the speed limit (0 = none).
@@ -592,12 +581,6 @@ func (d DanmakuStyle) Normalized() DanmakuStyle {
 
 // DownloadLimitChoices are the speed limits offered (MB/s; 0 = none).
 var DownloadLimitChoices = []int{0, 2, 5, 10, 20}
-
-// UpdateCheckDayChoices are the 检查频率 choices; DefaultUpdateCheckDays
-// is the default.
-var UpdateCheckDayChoices = []int{1, 3, 7}
-
-const DefaultUpdateCheckDays = 3
 
 // FullscreenHideChoices are the 全屏时隐藏播放器界面 choices;
 // DefaultFullscreenHideChrome is the default.
@@ -817,7 +800,6 @@ func DefaultState() State {
 			MusicEnd:             "next",
 			ShowScrapedTitle:     true,
 			ScrapeAuto:           true,
-			UpdateCheckDays:      DefaultUpdateCheckDays,
 			FullscreenHideChrome: DefaultFullscreenHideChrome,
 		},
 		SchemaVersion:        currentSchema,
@@ -1077,9 +1059,6 @@ func migrateState(st *State) {
 	}
 	if st.SchemaVersion < 18 && !slices.ContainsFunc(st.Extensions, func(e ExtensionItem) bool { return e.ID == "ext-cloud-drives" }) {
 		st.Extensions = append(st.Extensions, CloudDrivesExtension())
-	}
-	if !slices.Contains(UpdateCheckDayChoices, st.Settings.UpdateCheckDays) {
-		st.Settings.UpdateCheckDays = DefaultUpdateCheckDays
 	}
 	if st.Settings.EndAction == "" {
 		st.Settings.EndAction = "pause"

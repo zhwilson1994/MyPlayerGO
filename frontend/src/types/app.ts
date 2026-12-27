@@ -1073,12 +1073,6 @@ export interface SoftwareSettings {
   /** 在线字幕: the user's keys. */
   assrtKey?: string;
   openSubKey?: string;
-  /** 关于 › 更新: 自动检查更新 off, 检查频率 in days (1, 3, 7), 自动下载更新 off. */
-  updateCheckOff?: boolean;
-  updateCheckDays: number;
-  updateDownloadOff?: boolean;
-  /** 扩展插件 › 自动更新扩展 off (this computer's). */
-  extAutoUpdateOff?: boolean;
   /** 下载: the folder ('' = the default, reported in DownloadsState.dir). */
   downloadDir: string;
   /** Downloads at once (0 = 2). */

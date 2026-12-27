@@ -321,7 +321,6 @@ export const INITIAL_SOFTWARE_SETTINGS: SoftwareSettings = {
   scrapeLanguage: 'zh-CN',
   scrapeRegion: '',
   blurayMenuEnabled: false,
-  updateCheckDays: 3,
   downloadDir: '',
   downloadConcurrency: 0,
   downloadLimitMBps: 0,
