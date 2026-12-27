@@ -36,7 +36,7 @@ func davGet(t *testing.T, upstream string, rng string) (*http.Response, []byte) 
 	t.Helper()
 	srv := serverFor("WebDAV", upstream)
 	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !serveDAVChunked(w, r, srv, upstream+"/f.mp4") {
+		if serveDAVChunked(w, r, srv, upstream+"/f.mp4") != davDone {
 			w.WriteHeader(599) // not taken: the caller would proxy it whole
 		}
 	}))

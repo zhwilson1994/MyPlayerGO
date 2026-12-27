@@ -117,6 +117,12 @@ func NewAppAPI(st *store.Manager, fi *fonts.Indexer, gw *vfs.Gateway, mc *mpv.Co
 		if mc.Snapshot().Live {
 			return
 		}
+		// mpv's curl stream ended the file at a failed range request (a
+		// busy cloud drive): onMpvState goes back to the real position, so
+		// this is no end of playback to act on.
+		if api.fakeEndOfFile(mc.Snapshot()) {
+			return
+		}
 		if mc.SleepsAtEnd() && !mc.Snapshot().DiscMenuMode {
 			go api.sleepNow()
 			return

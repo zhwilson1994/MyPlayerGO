@@ -142,36 +142,53 @@ func (g *Gateway) handleWebDAV(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden target", http.StatusForbidden)
 		return
 	}
-	if serveDAVChunked(w, r, srv, target) {
-		return
+	budget := davRetryBudget(r)
+	var deadline time.Time
+	if budget > 0 {
+		deadline = time.Now().Add(budget)
 	}
-	upReq, err := http.NewRequestWithContext(r.Context(), r.Method, target, nil)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	for _, hk := range []string{"Range", "If-Range", "If-Modified-Since", "If-None-Match"} {
-		if v := r.Header.Get(hk); v != "" {
-			upReq.Header.Set(hk, v)
+	wait := time.Duration(0)
+	for {
+		out := serveDAVChunked(w, r, srv, target)
+		if out == davDone {
+			return
+		}
+		var lastErr error
+		if out == davProxy {
+			resp, err := davPlainProxy(r, srv, target)
+			if err == nil {
+				defer resp.Body.Close()
+				for _, hk := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"} {
+					if v := resp.Header.Get(hk); v != "" {
+						w.Header().Set(hk, v)
+					}
+				}
+				w.WriteHeader(resp.StatusCode)
+				buf := make([]byte, 1<<20)
+				_, _ = io.CopyBuffer(w, resp.Body, buf)
+				return
+			}
+			if r.Context().Err() != nil {
+				return
+			}
+			lastErr = err
+		}
+		// The server is busy (a cloud drive asking for fewer requests at
+		// once): ask again. Answering with an error would end the film in
+		// mpv and the app would count it as watched.
+		if !deadline.IsZero() && time.Now().After(deadline) {
+			if lastErr != nil {
+				http.Error(w, Humanize(lastErr, 0).Error(), http.StatusBadGateway)
+			} else {
+				http.Error(w, "the server is busy, try again later", http.StatusBadGateway)
+			}
+			return
+		}
+		wait = nextBackoff(wait)
+		if !davBackoff(r.Context(), wait) {
+			return
 		}
 	}
-	if srv.Username != "" {
-		upReq.SetBasicAuth(srv.Username, srv.Password)
-	}
-	resp, err := streamClientFor(srv).Do(upReq)
-	if err != nil {
-		http.Error(w, Humanize(err, 0).Error(), http.StatusBadGateway)
-		return
-	}
-	defer resp.Body.Close()
-	for _, hk := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"} {
-		if v := resp.Header.Get(hk); v != "" {
-			w.Header().Set(hk, v)
-		}
-	}
-	w.WriteHeader(resp.StatusCode)
-	buf := make([]byte, 1<<20)
-	_, _ = io.CopyBuffer(w, resp.Body, buf)
 }
 
 func (g *Gateway) handleImageProxy(w http.ResponseWriter, r *http.Request) {

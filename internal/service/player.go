@@ -60,6 +60,15 @@ type playerShell struct {
 	showVideo       bool
 	lastSaved       time.Time
 	doneSaved       string // the file noted as watched, once it played far enough
+	// lastRealPos is where playback really was, lastPath whose file that
+	// was. fakeEOF: mpv said the file ended from well before the end, which
+	// its curl stream does when a range request fails (a busy cloud drive):
+	// the update is shown at lastRealPos and playback goes back there.
+	lastPath    string
+	lastRealPos float64
+	fakeEOF     bool
+	wasEOF      bool
+	lastRecover time.Time
 	// What the media server was told of the file playing (reports.go).
 	told playTold
 	// popup is how the overlay window serves the windowed player as its
@@ -783,6 +792,38 @@ func (a *AppAPI) ShowPlayer() {
 	}
 }
 
+// eofJump says an end of file at pos jumped there from well before the end:
+// real playback reaches the watched share through positions of its own.
+func eofJump(prev, pos, dur float64) bool {
+	return dur > 0 && prev >= 0 && prev < dur*store.WatchedShare && pos >= dur*store.WatchedShare
+}
+
+// recoverFakeEOF seeks back to where playback really was and plays on: mpv
+// stopped at a failed range request (its curl stream takes an HTTP error for
+// the end of the file), not at the film's end.
+func (a *AppAPI) recoverFakeEOF(pos float64) {
+	if a.mpv == nil || pos < 0 {
+		return
+	}
+	_ = a.mpv.Seek(pos, false)
+	_ = a.mpv.SetPause(false)
+}
+
+// fakeEndOfFile says the end of file mpv reported came from a failed range
+// request (see playerShell.fakeEOF), not from playing to the end.
+func (a *AppAPI) fakeEndOfFile(s mpv.LiveSnapshot) bool {
+	if !s.EOF || s.Duration <= 0 || s.Live || s.DiscMenuMode {
+		return false
+	}
+	ps := a.playerShell()
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	if ps.fakeEOF {
+		return true
+	}
+	return ps.lastRealPos < s.Duration*store.WatchedShare
+}
+
 // onMpvState receives mpv's live state: it forwards it to the player pages,
 // shows the picture once the file has a frame, and saves progress now and
 // then so a crash loses little.
@@ -791,6 +832,31 @@ func (a *AppAPI) onMpvState(s mpv.LiveSnapshot, fast bool) {
 	s = a.liveObserve(s) // IPTV reconnect (iptv.go)
 	ps := a.playerShell()
 	ps.mu.Lock()
+	if s.Path != ps.lastPath {
+		ps.lastPath = s.Path
+		ps.lastRealPos, ps.fakeEOF, ps.wasEOF = 0, false, false
+	}
+	rawEOF := s.EOF
+	if !ps.fakeEOF && rawEOF && !s.Loading && !s.Live && !s.DiscMenuMode && eofJump(ps.lastRealPos, s.TimePos, s.Duration) {
+		ps.fakeEOF = true
+	}
+	if ps.fakeEOF && rawEOF {
+		// An end of file from the middle: keep showing where playback was
+		// and ask mpv to go back there (not more often than every 3 s).
+		if now := time.Now(); now.Sub(ps.lastRecover) > 3*time.Second && !s.Live && !s.DiscMenuMode {
+			ps.lastRecover = now
+			pos := ps.lastRealPos
+			go a.recoverFakeEOF(pos)
+		}
+		s.EOF = false
+		s.TimePos = ps.lastRealPos
+	} else if !rawEOF {
+		ps.fakeEOF = false
+		if !s.Loading && s.TimePos > 0 {
+			ps.lastRealPos = s.TimePos
+		}
+	}
+	ps.wasEOF = rawEOF
 	host := ps.host
 	// A music file has no picture: the page's turntable shows instead. From
 	// one picture to the next the last one stays until the new one is there.
@@ -858,6 +924,14 @@ func (a *AppAPI) onMpvState(s mpv.LiveSnapshot, fast bool) {
 func (a *AppAPI) saveProgress(broadcast bool) {
 	s := a.mpv.Snapshot()
 	req := a.mpv.CurrentRequest()
+	ps := a.playerShell()
+	ps.mu.Lock()
+	// A failed range request ends mpv's file at its duration: save where
+	// playback really was, not the jump to the end.
+	if ps.fakeEOF && eofJump(ps.lastRealPos, s.TimePos, s.Duration) {
+		s.TimePos = ps.lastRealPos
+	}
+	ps.mu.Unlock()
 	a.recordHistory(req, s.TimePos, s.Duration, broadcast)
 }
 
@@ -879,6 +953,17 @@ func (a *AppAPI) recordHistory(req mpv.PlayRequest, pos, dur float64, broadcast 
 	// package iptv (recorded when it starts).
 	if req.Live || vfs.IsImageFile(req.Path) {
 		return
+	}
+	// An end of file at the duration that jumped there from a failed range
+	// request (playerShell.fakeEOF) is not a finished film: keep the last
+	// real position instead of marking it watched.
+	if dur > 0 {
+		ps := a.playerShell()
+		ps.mu.Lock()
+		if ps.fakeEOF && eofJump(ps.lastRealPos, pos, dur) {
+			pos = ps.lastRealPos
+		}
+		ps.mu.Unlock()
 	}
 	if t := musicTitle(req.Path); t != "" {
 		req.Title = t

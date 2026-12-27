@@ -1,6 +1,7 @@
 package vfs
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -102,8 +103,8 @@ func parseContentRange(v string) (a, b, total int64, ok bool) {
 }
 
 // davRangeReq builds one upstream GET for [from, to].
-func davRangeReq(r *http.Request, srv store.MountServer, target string, from, to int64, validator string) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, target, nil)
+func davRangeReq(ctx context.Context, srv store.MountServer, target string, from, to int64, validator string) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -117,31 +118,160 @@ func davRangeReq(r *http.Request, srv store.MountServer, target string, from, to
 	return req, nil
 }
 
-// serveDAVChunked answers a GET with one Range by asking the server for
-// growing ranges. It returns false, having written nothing, when the
-// request or the server's first answer doesn't fit (the caller proxies it
-// whole as before).
-func serveDAVChunked(w http.ResponseWriter, r *http.Request, srv store.MountServer, target string) bool {
-	if r.Method != http.MethodGet {
+// davServe is what serveDAVChunked did with a request.
+type davServe int
+
+const (
+	davProxy davServe = iota // not taken (or the server can't do ranges): the caller answers as before
+	davDone                  // answered, or the player hung up
+	davBusy                  // the server turned the first range away without being ready to: ask again later
+)
+
+// A busy answer is one a cloud drive gives when it wants fewer requests at
+// once (OpenList/AList pass the drive's own words on as 500, 429 or 503).
+func davTransientStatus(code int) bool {
+	switch code {
+	case http.StatusRequestTimeout, http.StatusTooEarly, http.StatusTooManyRequests,
+		http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
+}
+
+// davRetryFirst and davRetryStep pace asking again while the server is busy.
+// Variables so tests need not wait.
+var davRetryFirst, davRetryStep = 150 * time.Millisecond, 2*time.Second
+
+// davRetryOpen is how long opening a file keeps asking a busy server before
+// the player is shown the error. A range that starts later (a seek, or a
+// read going on) is asked for again as long as the player waits: mpv's curl
+// stream takes an HTTP error there for the end of the file, stops the film
+// and the app counts it as watched.
+var davRetryOpen = 20 * time.Second
+
+// davRetryBudget is davRetryOpen for a request from the start of a file, 0
+// (as long as the player waits) for one that starts later.
+func davRetryBudget(r *http.Request) time.Duration {
+	if start, _, ok := parseOneRange(r.Header.Get("Range")); ok && start > 0 {
+		return 0
+	}
+	return davRetryOpen
+}
+
+func nextBackoff(d time.Duration) time.Duration {
+	if d <= 0 {
+		return davRetryFirst
+	}
+	d *= 2
+	if d > davRetryStep {
+		d = davRetryStep
+	}
+	return d
+}
+
+func davBackoff(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		d = davRetryFirst
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
 		return false
+	case <-t.C:
+		return true
+	}
+}
+
+// davRangeDo asks for one range of a read already going on, asking again
+// while the server is busy or the connection fails, until the player hangs
+// up. Every answer that isn't a busy one (206, but also 200, 416, 404) is
+// returned for the caller to judge.
+func davRangeDo(ctx context.Context, srv store.MountServer, target string, from, to int64, validator string) (*http.Response, error) {
+	wait := time.Duration(0)
+	for {
+		req, err := davRangeReq(ctx, srv, target, from, to, validator)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := streamClientFor(srv).Do(req)
+		if err == nil && !davTransientStatus(resp.StatusCode) {
+			return resp, nil
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+		} else {
+			resp.Body.Close()
+		}
+		wait = nextBackoff(wait)
+		if !davBackoff(ctx, wait) {
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// davProxy answers a WebDAV GET (or HEAD) as a plain proxy, Range and
+// conditionals forwarded. A busy answer is returned as an error so the
+// caller can ask again; every other answer is handed back as it is.
+func davPlainProxy(r *http.Request, srv store.MountServer, target string) (*http.Response, error) {
+	upReq, err := http.NewRequestWithContext(r.Context(), r.Method, target, nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, hk := range []string{"Range", "If-Range", "If-Modified-Since", "If-None-Match"} {
+		if v := r.Header.Get(hk); v != "" {
+			upReq.Header.Set(hk, v)
+		}
+	}
+	if srv.Username != "" {
+		upReq.SetBasicAuth(srv.Username, srv.Password)
+	}
+	resp, err := streamClientFor(srv).Do(upReq)
+	if err != nil {
+		return nil, err
+	}
+	if davTransientStatus(resp.StatusCode) {
+		resp.Body.Close()
+		return nil, fmt.Errorf("server busy (HTTP %d)", resp.StatusCode)
+	}
+	return resp, nil
+}
+
+// serveDAVChunked answers a GET with one Range by asking the server for
+// growing ranges. It returns davProxy, having written nothing, when the
+// request or the server's first answer doesn't fit (the caller proxies it
+// whole as before), and davBusy when the server turned the first range away
+// as busy (the caller asks again later).
+func serveDAVChunked(w http.ResponseWriter, r *http.Request, srv store.MountServer, target string) davServe {
+	if r.Method != http.MethodGet {
+		return davProxy
 	}
 	start, end, ok := parseOneRange(r.Header.Get("Range"))
 	if !ok || (end >= 0 && end-start+1 <= davChunkSteps[0]) {
-		return false
+		return davProxy
 	}
 	first := start + davChunkSteps[0] - 1
-	req, err := davRangeReq(r, srv, target, start, first, r.Header.Get("If-Range"))
+	req, err := davRangeReq(r.Context(), srv, target, start, first, r.Header.Get("If-Range"))
 	if err != nil {
-		return false
+		return davProxy
 	}
 	resp, err := streamClientFor(srv).Do(req)
 	if err != nil {
-		return false
+		if r.Context().Err() != nil {
+			return davDone
+		}
+		return davBusy
+	}
+	if davTransientStatus(resp.StatusCode) {
+		resp.Body.Close()
+		return davBusy
 	}
 	a, b, total, ok := parseContentRange(resp.Header.Get("Content-Range"))
 	if resp.StatusCode != http.StatusPartialContent || !ok || a != start {
 		resp.Body.Close()
-		return false
+		return davProxy
 	}
 	if end < 0 || end >= total {
 		end = total - 1
@@ -182,18 +312,18 @@ func serveDAVChunked(w http.ResponseWriter, r *http.Request, srv store.MountServ
 	tries := 0
 	for off <= end {
 		if out.err != nil || r.Context().Err() != nil {
-			return true // the player hung up
+			return davDone // the player hung up
 		}
 		if cerr != nil {
 			if off-from >= davChunkSteps[0] {
 				tries = 0
 			}
 			if tries++; tries >= davChunkTries {
-				return true // cut: nothing more to give
+				return davDone // cut: nothing more to give
 			}
 			select {
 			case <-r.Context().Done():
-				return true
+				return davDone
 			case <-time.After(time.Duration(tries) * 300 * time.Millisecond):
 			}
 		} else {
@@ -202,21 +332,18 @@ func serveDAVChunked(w http.ResponseWriter, r *http.Request, srv store.MountServ
 		n := davChunkSteps[min(step, len(davChunkSteps)-1)]
 		from = off
 		to := min(off+n-1, end)
-		req, err := davRangeReq(r, srv, target, off, to, validator)
+		// A busy server is asked again until it answers or the player hangs
+		// up: ending the answer here would read as the end of the film.
+		resp, err := davRangeDo(r.Context(), srv, target, off, to, validator)
 		if err != nil {
-			return true
-		}
-		resp, err := streamClientFor(srv).Do(req)
-		if err != nil {
-			cerr = err
-			continue
+			return davDone
 		}
 		ra, _, _, ok := parseContentRange(resp.Header.Get("Content-Range"))
 		if resp.StatusCode != http.StatusPartialContent || !ok || ra != off {
 			// Changed on the server (If-Range gave the whole file) or a
 			// server that stopped reading by ranges: end here.
 			resp.Body.Close()
-			return true
+			return davDone
 		}
 		cerr = copyBody(resp.Body, to-off+1)
 		resp.Body.Close()
@@ -224,5 +351,5 @@ func serveDAVChunked(w http.ResponseWriter, r *http.Request, srv store.MountServ
 			step++
 		}
 	}
-	return true
+	return davDone
 }
