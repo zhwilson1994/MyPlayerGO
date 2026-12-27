@@ -164,7 +164,9 @@ export const GuideCard: React.FC<{ ctl: PlayerController; maxH: number; onClose?
   const dayLabel = (i: number) => {
     if (i === 0) return tr('iptv.player.today');
     const d = new Date(dayStart(now, i));
-    return `${d.getMonth() + 1}-${d.getDate()}`;
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${mm}-${dd}`;
   };
   const oldestStart = dayStart(now, Math.max(0, info?.days ?? 0));
 
