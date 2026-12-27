@@ -7,11 +7,12 @@ import (
 	"time"
 )
 
-// MaxCatchupDays is how many days of past programmes can be replayed.
+// MaxCatchupDays is how many days before today can be replayed (today is
+// the sixth day shown).
 const MaxCatchupDays = 5
 
-// ReplayDays says how many days of past programmes a channel can play
-// back: catchup-days of the playlist (at most MaxCatchupDays), 0 when the
+// ReplayDays says how many days before today a channel can play back:
+// catchup-days of the playlist (at most MaxCatchupDays), 0 when the
 // channel has no catch-up. Channels without catchup-source are taken to be
 // Huawei-style PLTV/TVOD unicast addresses whose playseek parameter plays
 // a time range (most unicast playlists of this kind carry no catchup tags).
@@ -28,6 +29,18 @@ func (c Channel) ReplayDays() int {
 		days = MaxCatchupDays
 	}
 	return days
+}
+
+// ReplaySinceMs is the first moment that can be replayed for days days
+// before today: local midnight of that day (so today plus the days before
+// it are whole days).
+func ReplaySinceMs(days int, nowMs int64) int64 {
+	if days <= 0 {
+		return nowMs
+	}
+	t := time.UnixMilli(nowMs)
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, t.Location()).AddDate(0, 0, -days).UnixMilli()
 }
 
 func isPLTVOrTVOD(raw string) bool {

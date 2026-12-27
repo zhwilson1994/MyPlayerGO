@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { getLocale, useT } from '../../i18n';
+import { useT } from '../../i18n';
 import { errorMessage } from '../../lib/bridge';
 import { clockTime, iptvApi, KEEP_CONTEXT, type IptvProgramme, type IptvReplayInfo } from '../../lib/iptv';
 import { Icon } from '../icons/Icon';
@@ -127,12 +127,17 @@ export const GuideCard: React.FC<{ ctl: PlayerController; maxH: number; onClose?
     };
   }, [channelId, ctl.kind]);
 
-  const days = info?.catchup ? info.days : 0;
-  // Open at the newest day that has programmes.
+  // Today plus the days before it, oldest first (today at the right).
+  const tabs = useMemo(() => {
+    if (!info?.catchup) return [];
+    return Array.from({ length: Math.max(0, info.days) + 1 }, (_, k) => Math.max(0, info.days) - k);
+  }, [info]);
+
+  // Open at today when it has programmes, else at the newest day that has.
   useEffect(() => {
-    if (!info?.catchup || info.days <= 0) return;
+    if (!info?.catchup) return;
     const nowMs = Date.now();
-    for (let i = 0; i < info.days; i++) {
+    for (let i = 0; i <= info.days; i++) {
       if (programmeOfDay(info.programmes, nowMs, i).length > 0) {
         setDay(i);
         return;
@@ -157,10 +162,10 @@ export const GuideCard: React.FC<{ ctl: PlayerController; maxH: number; onClose?
   };
 
   const dayLabel = (i: number) => {
-    if (i === 0) return tr('iptv.player.today');
-    if (i === 1) return tr('iptv.player.yesterday');
-    return new Date(dayStart(now, i)).toLocaleDateString(getLocale(), { month: 'numeric', day: 'numeric', weekday: 'short' });
+    const d = new Date(dayStart(now, i));
+    return `${d.getMonth() + 1}-${d.getDate()}`;
   };
+  const oldestStart = dayStart(now, Math.max(0, info?.days ?? 0));
 
   return (
     <div className="flex flex-col" style={{ maxHeight: maxH }}>
@@ -179,16 +184,16 @@ export const GuideCard: React.FC<{ ctl: PlayerController; maxH: number; onClose?
         <div className="t-xs px-4 py-5 text-white/45">{tr('iptv.player.replayNoGuide')}</div>
       ) : (
         <>
-          <div className="scroll-area flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-2" style={{ scrollbarGutter: 'auto' }}>
-            {Array.from({ length: days }, (_, i) => (
+          <div className="scroll-area flex shrink-0 items-center gap-1 overflow-x-auto px-3 pb-2" style={{ scrollbarGutter: 'auto' }}>
+            {tabs.map((off) => (
               <button
-                key={i}
+                key={off}
                 type="button"
-                onClick={() => setDay(i)}
-                className={`ease-ui t-xs h-7 shrink-0 rounded-full px-3 font-medium ${day === i ? 'text-white' : 'text-white/50 hover:text-white/80'}`}
-                style={{ background: day === i ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.06)' }}
+                onClick={() => setDay(off)}
+                className={`ease-ui t-xs t-num h-7 shrink-0 rounded-full px-2.5 font-medium ${day === off ? 'text-white' : 'text-white/50 hover:text-white/80'}`}
+                style={{ background: day === off ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.06)' }}
               >
-                {dayLabel(i)}
+                {dayLabel(off)}
               </button>
             ))}
           </div>
@@ -197,7 +202,7 @@ export const GuideCard: React.FC<{ ctl: PlayerController; maxH: number; onClose?
             {list.map((p) => {
               const ended = p.stop <= now;
               const airing = p.start <= now && now < p.stop;
-              const expired = ended && p.start < now - info.days * 24 * 3600 * 1000;
+              const expired = ended && p.start < oldestStart;
               const selected = Boolean(ctl.snap.replay && ctl.snap.replayStartMs === p.start && ctl.snap.channelId === channelId);
               const disabled = !airing && (!ended || expired);
               return (

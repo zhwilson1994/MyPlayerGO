@@ -181,7 +181,7 @@ func replayAllowed(c iptv.Channel, p iptv.Programme, now int64) error {
 	if days <= 0 {
 		return errors.New(i18n.T("iptv.err.noReplay"))
 	}
-	if p.Stop <= p.Start || p.Start < now-int64(days)*24*3600*1000 {
+	if p.Stop <= p.Start || p.Start < iptv.ReplaySinceMs(days, now) {
 		return errors.New(i18n.T("iptv.err.replayExpired"))
 	}
 	if p.Start >= now {

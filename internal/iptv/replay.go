@@ -13,9 +13,9 @@ type ReplayInfo struct {
 	Programmes []Programme `json:"programmes"`
 }
 
-// ReplayInfo lists a channel's programmes from the last Days days (the
-// guide's window) when it has catch-up; an empty list with Catchup false
-// when it has none.
+// ReplayInfo lists a channel's programmes from the last Days days before
+// today (whole local days) when it has catch-up; an empty list with
+// Catchup false when it has none.
 func (m *Manager) ReplayInfo(id string) (ReplayInfo, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -29,9 +29,9 @@ func (m *Manager) ReplayInfo(id string) (ReplayInfo, bool) {
 	}
 	info.Catchup = true
 	now := time.Now().UnixMilli()
-	from := now - int64(info.Days)*24*3600*1000
+	from := ReplaySinceMs(info.Days, now)
 	for _, p := range m.guideForLocked(c) {
-		if p.Stop >= from {
+		if p.Start >= from {
 			info.Programmes = append(info.Programmes, p)
 		}
 	}

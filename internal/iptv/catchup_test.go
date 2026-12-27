@@ -172,3 +172,32 @@ func TestReplayGuideAndNext(t *testing.T) {
 		t.Errorf("unknown channel exists")
 	}
 }
+
+func TestReplaySinceMs(t *testing.T) {
+	y, m, d := 2026, time.December, 27
+	now := time.Date(y, m, d, 20, 30, 0, 0, time.Local)
+	since := ReplaySinceMs(MaxCatchupDays, now.UnixMilli())
+	want := time.Date(y, m, 22, 0, 0, 0, 0, time.Local)
+	if since != want.UnixMilli() {
+		t.Fatalf("since %v, want %v", time.UnixMilli(since), want)
+	}
+	// The whole of the oldest day is inside: today plus five days before it.
+	start := time.Date(y, m, 22, 0, 30, 0, 0, time.Local).UnixMilli()
+	c := Channel{ID: "c", SourceID: "s", TvgID: "1", TvgName: "CCTV-1", URL: "http://h/PLTV/1/x.m3u8"}
+	mgr := &Manager{
+		state:     State{Sources: []Source{{ID: "s"}}},
+		playlists: map[string]Playlist{"s": {Channels: []Channel{c}}},
+		guides: map[string]Guide{"s": {Programmes: map[string][]Programme{GuideKey(c): {
+			{Title: "before", Start: start - 60*60*1000, Stop: start},
+			{Title: "oldest-morning", Start: start, Stop: start + 30*60*1000},
+			{Title: "today", Start: now.UnixMilli(), Stop: now.UnixMilli() + 30*60*1000},
+		}}}},
+	}
+	info, ok := mgr.ReplayInfo(c.ID)
+	if !ok || info.Days != MaxCatchupDays || len(info.Programmes) != 2 {
+		t.Fatalf("ReplayInfo: %+v ok=%v", info, ok)
+	}
+	if info.Programmes[0].Title != "oldest-morning" {
+		t.Fatalf("oldest morning dropped: %+v", info.Programmes)
+	}
+}

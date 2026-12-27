@@ -75,10 +75,11 @@ type Manager struct {
 const (
 	defaultRefresh = 24 * time.Hour
 	epgRefresh     = 12 * time.Hour
-	guideBack      = MaxCatchupDays * 24 * time.Hour
-	guideAhead     = 24 * time.Hour
-	maxRecent      = 30
-	retryEvery     = 15 * time.Minute
+	// The guide keeps today and the whole of the MaxCatchupDays days before it.
+	guideBack  = (MaxCatchupDays + 1) * 24 * time.Hour
+	guideAhead = 24 * time.Hour
+	maxRecent  = 30
+	retryEvery = 15 * time.Minute
 )
 
 // NewManager loads the saved state and caches from dir.
