@@ -1,19 +1,26 @@
 package service
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/WhiteBr1ck/MyPlayerGO/internal/store"
 )
 
 func TestSetSong(t *testing.T) {
-	a := store.FavoriteSong{Path: `D:\Music\a.flac`, ServerID: "local", Title: "a"}
+	// The heart of a file on this PC is kept once, however its path is
+	// written; a drive-letter path only names a file of this PC on Windows.
+	aPath, againPath := "/Music/a.flac", "/music/A.flac"
+	if runtime.GOOS == "windows" {
+		aPath, againPath = `D:\Music\a.flac`, `d:\music\A.flac`
+	}
+	a := store.FavoriteSong{Path: aPath, ServerID: "local", Title: "a"}
 	b := store.FavoriteSong{Path: "smb://nas/m/b.flac", ServerID: "s", Title: "b"}
 	r := store.FavoriteSong{Path: "http://x/Audio/7/stream", ServerID: "j", RemoteID: "7", Title: "r"}
 	l := setSong(nil, songChange{a, true})
 	l = setSong(l, songChange{b, true})
 	l = setSong(l, songChange{r, true})
-	l = setSong(l, songChange{store.FavoriteSong{Path: `d:\music\A.flac`, ServerID: "local", Title: "again"}, true})
+	l = setSong(l, songChange{store.FavoriteSong{Path: againPath, ServerID: "local", Title: "again"}, true})
 	if len(l) != 3 || l[0].Title != "again" || l[2].Title != "b" {
 		t.Fatalf("%+v", l)
 	}
