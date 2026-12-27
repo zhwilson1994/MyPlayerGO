@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../../i18n';
 import { errorMessage } from '../../lib/bridge';
 import { clockTime, iptvApi, KEEP_CONTEXT, type IptvProgramme, type IptvReplayInfo } from '../../lib/iptv';
@@ -138,18 +138,39 @@ export const GuideCard: React.FC<{ ctl: PlayerController; maxH: number; onClose?
     return Array.from({ length: Math.max(0, info.days) + 1 }, (_, k) => Math.max(0, info.days) - k);
   }, [info]);
 
-  // Open at today when it has programmes, else at the newest day that has.
+  const replayStartMs = ctl.snap.replay && ctl.snap.channelId === channelId ? (ctl.snap.replayStartMs ?? 0) : 0;
+  const chosenRef = useRef<HTMLButtonElement | null>(null);
+
+  // Open on the replaying programme's day so it is shown and selected; without
+  // one, today when it has programmes, else the newest day that has.
   useEffect(() => {
     if (!info?.catchup) return;
     const nowMs = Date.now();
-    for (let i = 0; i <= info.days; i++) {
+    const days = Math.max(0, info.days);
+    if (replayStartMs > 0) {
+      for (let i = 0; i <= days; i++) {
+        if (replayStartMs >= dayStart(nowMs, i) && replayStartMs < dayStart(nowMs, i - 1)) {
+          if (programmeOfDay(info.programmes, nowMs, i).length > 0) {
+            setDay(i);
+            return;
+          }
+          break;
+        }
+      }
+    }
+    for (let i = 0; i <= days; i++) {
       if (programmeOfDay(info.programmes, nowMs, i).length > 0) {
         setDay(i);
         return;
       }
     }
     setDay(0);
-  }, [info]);
+  }, [info, channelId, replayStartMs]);
+
+  // Bring the replaying entry into view when its day opens.
+  useEffect(() => {
+    chosenRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [info, day]);
 
   const list = useMemo(() => {
     if (!info?.catchup) return [];
@@ -216,6 +237,7 @@ export const GuideCard: React.FC<{ ctl: PlayerController; maxH: number; onClose?
               return (
                 <button
                   key={p.start}
+                  ref={selected ? chosenRef : undefined}
                   type="button"
                   disabled={disabled}
                   onClick={() => (airing ? playLive() : playReplay(p))}
