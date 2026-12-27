@@ -47,6 +47,16 @@ export interface IptvSource {
   playlistEpg?: string;
 }
 
+export interface IptvReplayInfo {
+  channelId: string;
+  name: string;
+  number: number;
+  catchup: boolean;
+  /** How many days back can be replayed; 0 when catch-up isn't available. */
+  days: number;
+  programmes: IptvProgramme[];
+}
+
 export interface IptvData {
   sources: IptvSource[];
   channels: IptvChannel[];
@@ -79,6 +89,8 @@ export const iptvApi = {
   refresh: (id = '') => call<void>('IptvRefresh', id),
   setFavorite: (id: string, on: boolean) => call<string[]>('IptvSetFavorite', id, on),
   guide: (id: string, n = 4) => call<IptvProgramme[]>('IptvGuide', id, n),
+  replayGuide: (id: string) => call<IptvReplayInfo>('IptvReplayGuide', id),
+  replay: (id: string, list: IptvListKey, startMs: number) => call<unknown>('IptvReplay', id, list, startMs),
   channelInfo: (id: string) => call<IptvChannel>('IptvChannelInfo', id),
   play: (id: string, list: IptvListKey) => call<unknown>('IptvPlay', id, list),
   playAdjacent: (dir: 1 | -1) => call<IptvChannel>('IptvPlayAdjacent', dir),

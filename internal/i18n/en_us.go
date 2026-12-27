@@ -609,12 +609,15 @@ var enUS = map[string]string{
 	"mi.lang.mul":     "Multiple Languages",
 
 	// IPTV
-	"iptv.err.signalLost":   "The signal dropped and reconnecting didn't work",
-	"iptv.err.load":         "Couldn't load the playlist: %v",
-	"iptv.err.noChannel":    "Channel not found",
-	"iptv.err.noNumber":     "No channel %d",
-	"iptv.dialog.pickTitle": "Choose an M3U Playlist",
-	"iptv.dialog.filter":    "M3U playlists",
+	"iptv.err.signalLost":    "The signal dropped and reconnecting didn't work",
+	"iptv.err.load":          "Couldn't load the playlist: %v",
+	"iptv.err.noChannel":     "Channel not found",
+	"iptv.err.noNumber":      "No channel %d",
+	"iptv.err.noProgramme":   "Programme not found",
+	"iptv.err.noReplay":      "This channel or programme can't be replayed",
+	"iptv.err.replayExpired": "This programme is older than the days that can be replayed",
+	"iptv.dialog.pickTitle":  "Choose an M3U Playlist",
+	"iptv.dialog.filter":     "M3U playlists",
 
 	// Search
 	"search.err.fileGone": "This file is no longer where it was",

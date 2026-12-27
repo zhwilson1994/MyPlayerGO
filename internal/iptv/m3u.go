@@ -28,6 +28,11 @@ type Channel struct {
 	URL       string `json:"url"`
 	UserAgent string `json:"userAgent,omitempty"`
 	Referrer  string `json:"referrer,omitempty"`
+	// Catch-up (replay) as the playlist gives it: catchup, catchup-source
+	// (a URL template with {start}/{end} and the like) and catchup-days.
+	Catchup       string `json:"catchup,omitempty"`
+	CatchupSource string `json:"catchupSource,omitempty"`
+	CatchupDays   int    `json:"catchupDays,omitempty"`
 }
 
 // Playlist is a parsed M3U file.
@@ -76,11 +81,16 @@ func ParseM3U(r io.Reader, sourceID string) (Playlist, error) {
 			case "#EXTINF":
 				attrs, title := parseAttrs(rest)
 				c := Channel{
-					TvgID:   strings.TrimSpace(attrs["tvg-id"]),
-					TvgName: strings.TrimSpace(attrs["tvg-name"]),
-					Logo:    strings.TrimSpace(firstNonEmpty(attrs["tvg-logo"], attrs["logo"])),
-					Group:   strings.TrimSpace(attrs["group-title"]),
-					Name:    strings.TrimSpace(title),
+					TvgID:         strings.TrimSpace(attrs["tvg-id"]),
+					TvgName:       strings.TrimSpace(attrs["tvg-name"]),
+					Logo:          strings.TrimSpace(firstNonEmpty(attrs["tvg-logo"], attrs["logo"])),
+					Group:         strings.TrimSpace(attrs["group-title"]),
+					Name:          strings.TrimSpace(title),
+					Catchup:       strings.TrimSpace(attrs["catchup"]),
+					CatchupSource: strings.TrimSpace(attrs["catchup-source"]),
+				}
+				if n, err := strconv.Atoi(strings.TrimSpace(attrs["catchup-days"])); err == nil && n > 0 {
+					c.CatchupDays = n
 				}
 				if n, err := strconv.Atoi(strings.TrimSpace(firstNonEmpty(attrs["tvg-chno"], attrs["channel-number"]))); err == nil && n > 0 {
 					c.Number = n

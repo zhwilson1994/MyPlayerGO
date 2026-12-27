@@ -27,6 +27,7 @@ import { usePictureView } from './pictureView';
 import { useScreenLight } from './screenLight';
 import { usePlaylist } from '../../lib/playlist';
 import { LiveBar, handleLiveKey, switchChannel } from './LiveBar';
+import { ReplayBar } from './Replay';
 import { TicketCue } from '../ticket/TicketCue';
 import { cueHitAt, driveCue, useCue, useCueMaker, useCueRects } from '../ticket/cueState';
 import { SkipButton } from './SkipButton';
@@ -1010,7 +1011,8 @@ export const PlayerChrome: React.FC<{
         return;
       }
       // A live channel: PgUp / PgDn and digits switch channels, no seeking.
-      if (c.snap.live && handleLiveKey(e, c, flash)) {
+      // A replayed programme has its own timeline and seeks like a file.
+      if (c.snap.live && !c.snap.replay && handleLiveKey(e, c, flash)) {
         e.preventDefault();
         if (overlayLayout) poke();
         return;
@@ -1393,8 +1395,10 @@ export const PlayerChrome: React.FC<{
         <div className="flex min-w-0 flex-1" style={s.discMenuActive || discTimeBad || s.live ? { visibility: 'hidden' } : undefined} aria-hidden={s.discMenuActive || discTimeBad || s.live || undefined}>
           <Scrubber ctl={ctl} onPreview={onPreview} />
         </div>
-        {/* A live channel has no timeline: the programme on now instead. */}
-        {s.live && !s.discMenuActive && <LiveBar ctl={ctl} />}
+        {/* A live channel has no timeline: the programme on now instead. A
+            replayed programme has the programme's own start and stop. */}
+        {s.live && s.replay && !s.discMenuActive && <ReplayBar ctl={ctl} />}
+        {s.live && !s.replay && !s.discMenuActive && <LiveBar ctl={ctl} />}
         {s.discMenuActive && (
           <div className="absolute inset-0 flex items-center gap-2 pr-1.5 pl-4">
             <Icon name="disc" size={15} color="rgba(255,255,255,0.85)" still />
@@ -1421,13 +1425,13 @@ export const PlayerChrome: React.FC<{
       <div className="mt-2 flex items-center gap-2">
         <div className="pointer-events-auto flex shrink-0 items-center gap-2" {...hover}>
           <div className={`pod ${overlayLayout ? 'glass' : ''}`}>
-            {s.live && <IconButton icon="skip-back" label={tr('iptv.player.prevChannel')} kbd="PgUp" size="md" onClick={() => switchChannel(ctl, -1, flash)} />}
+            {s.live && !s.replay && <IconButton icon="skip-back" label={tr('iptv.player.prevChannel')} kbd="PgUp" size="md" onClick={() => switchChannel(ctl, -1, flash)} />}
             {!s.live && s.chapters.length > 1 && <IconButton icon="skip-back" label={tr('player.prevChapter')} kbd={primaryKbd(ctl.prefs.playerKeys, 'chapterPrev')} size="md" onClick={() => actions.chapter(-1)} />}
-            {!s.live && <IconButton icon="rewind" label={backLabel} kbd={primaryKbd(ctl.prefs.playerKeys, 'seekBack')} size="md" onClick={() => actions.step(-1)} />}
+            {(!s.live || s.replay) && <IconButton icon="rewind" label={backLabel} kbd={primaryKbd(ctl.prefs.playerKeys, 'seekBack')} size="md" onClick={() => actions.step(-1)} />}
             <IconButton icon={s.playing ? 'pause' : 'play'} label={s.playing ? tr('common.pause') : tr('common.play')} kbd={primaryKbd(ctl.prefs.playerKeys, 'playPause')} size="md" tone="accent" iconSize={18} onClick={actions.togglePause} />
-            {!s.live && <IconButton icon="fast-forward" label={fwdLabel} kbd={primaryKbd(ctl.prefs.playerKeys, 'seekForward')} size="md" onClick={() => actions.step(1)} />}
+            {(!s.live || s.replay) && <IconButton icon="fast-forward" label={fwdLabel} kbd={primaryKbd(ctl.prefs.playerKeys, 'seekForward')} size="md" onClick={() => actions.step(1)} />}
             {!s.live && s.chapters.length > 1 && <IconButton icon="skip-forward" label={tr('player.nextChapter')} kbd={primaryKbd(ctl.prefs.playerKeys, 'chapterNext')} size="md" onClick={() => actions.chapter(1)} />}
-            {s.live && <IconButton icon="skip-forward" label={tr('iptv.player.nextChannel')} kbd="PgDn" size="md" onClick={() => switchChannel(ctl, 1, flash)} />}
+            {s.live && !s.replay && <IconButton icon="skip-forward" label={tr('iptv.player.nextChannel')} kbd="PgDn" size="md" onClick={() => switchChannel(ctl, 1, flash)} />}
           </div>
           <div
             className={`pod vol-pod ${overlayLayout ? 'glass' : ''}`}
@@ -1534,7 +1538,10 @@ export const PlayerChrome: React.FC<{
             <MenuButton kind="picture" icon="sliders" label={tr('player.cards.picture')} kbd={primaryKbd(ctl.prefs.playerKeys, 'panelPicture')} open={card?.kind === 'picture'} onToggle={toggleCard} />
             <MenuButton kind="aspect" icon="scan" label={tr('player.cards.aspect')} kbd={primaryKbd(ctl.prefs.playerKeys, 'panelAspect')} open={card?.kind === 'aspect'} onToggle={toggleCard} />
             {s.live ? (
-              <MenuButton kind="channels" icon="list" label={tr('iptv.player.channels')} kbd={primaryKbd(ctl.prefs.playerKeys, 'panelChapters')} open={card?.kind === 'channels'} onToggle={toggleCard} />
+              <>
+                <MenuButton kind="channels" icon="list" label={tr('iptv.player.channels')} kbd={primaryKbd(ctl.prefs.playerKeys, 'panelChapters')} open={card?.kind === 'channels'} onToggle={toggleCard} />
+                <MenuButton kind="guide" icon="history" label={tr('iptv.player.guide')} open={card?.kind === 'guide'} onToggle={toggleCard} />
+              </>
             ) : (
               <>
                 <MenuButton kind="playlist" icon="playlist" label={tr('player.playlist.title')} kbd={primaryKbd(ctl.prefs.playerKeys, 'panelPlaylist')} open={card?.kind === 'playlist'} onToggle={toggleCard} />

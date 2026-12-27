@@ -830,6 +830,7 @@ func (a *AppAPI) fakeEndOfFile(s mpv.LiveSnapshot) bool {
 func (a *AppAPI) onMpvState(s mpv.LiveSnapshot, fast bool) {
 	s = withAudio(s)
 	s = a.liveObserve(s) // IPTV reconnect (iptv.go)
+	s = withReplay(s)    // a catch-up programme on its own timeline (iptv.go)
 	ps := a.playerShell()
 	ps.mu.Lock()
 	if s.Path != ps.lastPath {
@@ -1424,7 +1425,12 @@ func (a *AppAPI) PlayerScreenshotDir() string { return defaultShotDir() }
 // MpvStats reads the video statistics (the panel over the picture polls it).
 func (a *AppAPI) MpvStats() map[string]json.RawMessage { return a.mpv.Stats() }
 
-func (a *AppAPI) MpvSeekFast(sec float64) error { return a.mpv.SeekFast(sec) }
+func (a *AppAPI) MpvSeekFast(sec float64) error {
+	if a.mpv.CurrentRequest().Replay {
+		return nil // catch-up is asked for anew at the final position
+	}
+	return a.mpv.SeekFast(sec)
+}
 
 // PlayerThumbnail returns the scrub preview frame near sec as a data URL,
 // or "" when previews are off for this file (Settings.ScrubPreview: "auto"

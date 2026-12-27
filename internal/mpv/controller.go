@@ -190,9 +190,17 @@ type LiveSnapshot struct {
 	VideoRotate int `json:"videoRotate,omitempty"`
 	// ImageTurn is how far the user turned the picture, in quarter turns.
 	ImageTurn int `json:"imageTurn,omitempty"`
-	// Live: an IPTV channel; ChannelID says which.
+	// Live: an IPTV channel (no timeline); ChannelID says which.
 	Live      bool   `json:"live,omitempty"`
 	ChannelID string `json:"channelId,omitempty"`
+	// Replay: an IPTV programme played back from the guide (catch-up).
+	// ReplayStartMs / ReplayStopMs are the programme's start and stop (unix
+	// ms), ReplayFromMs where the address loaded last starts (ReplayStartMs
+	// at first; a seek asks the catch-up server for a new address from there).
+	Replay        bool  `json:"replay,omitempty"`
+	ReplayStartMs int64 `json:"replayStartMs,omitempty"`
+	ReplayStopMs  int64 `json:"replayStopMs,omitempty"`
+	ReplayFromMs  int64 `json:"replayFromMs,omitempty"`
 	// AudioLevel is the output's RMS level in dBFS (-90..0) while playing,
 	// nil otherwise (see audiolevel.go).
 	AudioLevel   *float64          `json:"audioLevel,omitempty"`
@@ -248,8 +256,14 @@ type PlayRequest struct {
 	// the iptv channel; UserAgent/Referrer go to mpv for this file only.
 	Live      bool   `json:"live,omitempty"`
 	ChannelID string `json:"channelId,omitempty"`
-	UserAgent string `json:"userAgent,omitempty"`
-	Referrer  string `json:"referrer,omitempty"`
+	// Replay: an IPTV programme played back from the guide (catch-up); see
+	// LiveSnapshot.ReplayStartMs.
+	Replay        bool   `json:"replay,omitempty"`
+	ReplayStartMs int64  `json:"replayStartMs,omitempty"`
+	ReplayStopMs  int64  `json:"replayStopMs,omitempty"`
+	ReplayFromMs  int64  `json:"replayFromMs,omitempty"`
+	UserAgent     string `json:"userAgent,omitempty"`
+	Referrer      string `json:"referrer,omitempty"`
 	// Identity is the header line a media server knows the app by.
 	Identity string `json:"-"`
 	// SubFiles are subtitles to load with this file (gateway addresses of
@@ -1009,6 +1023,10 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 		LogoURL:        req.LogoURL,
 		Live:           req.Live,
 		ChannelID:      req.ChannelID,
+		Replay:         req.Replay,
+		ReplayStartMs:  req.ReplayStartMs,
+		ReplayStopMs:   req.ReplayStopMs,
+		ReplayFromMs:   req.ReplayFromMs,
 		AnalysisMode:   "off",
 		SplitCompare:   st.DefaultHdrMap.SplitCompare,
 		MatchedFonts:   matches,
@@ -1258,6 +1276,11 @@ func (c *Controller) loadInto(req PlayRequest) error {
 		opts = append(opts, headerOpts(req)...)
 		opts = append(opts, subFileOpts(req)...)
 		opts = append(opts, imageOpts(req)...)
+	} else if req.Live {
+		// The channel's headers and the live layer's retries belong to the
+		// stream loaded into a running player too (a reconnect, a channel up
+		// or down, or the next programme of a replay).
+		opts = append(opts, liveFileOpts(req)...)
 	}
 	if _, err := cc.call(3*time.Second, "loadfile", target, "replace", -1, strings.Join(opts, ",")); err != nil {
 		return err
@@ -1284,6 +1307,10 @@ func (c *Controller) loadInto(req PlayRequest) error {
 	c.snap.LogoURL = req.LogoURL
 	c.snap.Live = req.Live
 	c.snap.ChannelID = req.ChannelID
+	c.snap.Replay = req.Replay
+	c.snap.ReplayStartMs = req.ReplayStartMs
+	c.snap.ReplayStopMs = req.ReplayStopMs
+	c.snap.ReplayFromMs = req.ReplayFromMs
 	c.snap.MatchedFonts = matches
 	c.snap.Error = ""
 	c.snap.EOF = false

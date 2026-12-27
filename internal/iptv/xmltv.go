@@ -75,7 +75,7 @@ func WantFor(chs []Channel) GuideWant {
 
 // maxPerChannel bounds one channel's entries (a window of a day rarely has
 // more than ~60).
-const maxPerChannel = 400
+const maxPerChannel = 2000
 
 // ParseXMLTV stream-reads an XMLTV guide (plain or gzip, told apart by its
 // first bytes) and keeps only the wanted channels' programmes that overlap

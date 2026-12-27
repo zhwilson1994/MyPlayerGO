@@ -1264,6 +1264,11 @@ export interface MpvLiveSnapshot {
   /** An IPTV channel (no timeline); channelId says which. */
   live?: boolean;
   channelId?: string;
+  /** An IPTV programme replayed from the guide (catch-up): its start and stop (unix ms) and where the loaded address began. */
+  replay?: boolean;
+  replayStartMs?: number;
+  replayStopMs?: number;
+  replayFromMs?: number;
   /** Output level (dBFS, about -60..0, updated a few times a second) for the turntable's VU meter; undefined when unknown. */
   audioLevel?: number;
   matchedFonts: { name: string; matched: boolean; path?: string }[];

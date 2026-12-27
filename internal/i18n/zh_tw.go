@@ -609,12 +609,15 @@ var zhTW = map[string]string{
 	"mi.lang.mul":     "多語言",
 
 	// 電視直播 (IPTV)
-	"iptv.err.signalLost":   "直播訊號中斷，多次重新連線都沒有成功",
-	"iptv.err.load":         "無法讀取播放清單：%v",
-	"iptv.err.noChannel":    "找不到這個頻道",
-	"iptv.err.noNumber":     "沒有第 %d 號頻道",
-	"iptv.dialog.pickTitle": "選擇 M3U 播放清單",
-	"iptv.dialog.filter":    "M3U 播放清單",
+	"iptv.err.signalLost":    "直播訊號中斷，多次重新連線都沒有成功",
+	"iptv.err.load":          "無法讀取播放清單：%v",
+	"iptv.err.noChannel":     "找不到這個頻道",
+	"iptv.err.noNumber":      "沒有第 %d 號頻道",
+	"iptv.err.noProgramme":   "找不到這個節目",
+	"iptv.err.noReplay":      "這個頻道或節目暫不支援回看",
+	"iptv.err.replayExpired": "這個節目已經超出可回看的天數",
+	"iptv.dialog.pickTitle":  "選擇 M3U 播放清單",
+	"iptv.dialog.filter":     "M3U 播放清單",
 
 	// 搜尋
 	"search.err.fileGone": "這個檔案已不在原來的位置",

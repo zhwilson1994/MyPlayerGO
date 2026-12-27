@@ -113,6 +113,12 @@ func NewAppAPI(st *store.Manager, fi *fonts.Indexer, gw *vfs.Gateway, mc *mpv.Co
 	mc.OnLevel = api.emitAudioLevel
 	mc.LevelWanted = api.levelWanted
 	mc.OnEOF = func() {
+		// The end of a replayed programme: the next one of the guide, or
+		// the live channel when the guide has caught up with now.
+		if snap := mc.Snapshot(); snap.Replay {
+			go api.replayEnded(snap.ChannelID)
+			return
+		}
 		// A live channel that ends dropped: iptv.go reconnects it.
 		if mc.Snapshot().Live {
 			return
@@ -1014,8 +1020,13 @@ func (a *AppAPI) ImportConfig() (BackendStatePayload, error) {
 
 // --- mpv controls used by the player pages ---
 
-func (a *AppAPI) MpvSetPause(paused bool) error       { return a.mpv.SetPause(paused) }
-func (a *AppAPI) MpvSeek(sec float64, rel bool) error { return a.mpv.Seek(sec, rel) }
+func (a *AppAPI) MpvSetPause(paused bool) error { return a.mpv.SetPause(paused) }
+func (a *AppAPI) MpvSeek(sec float64, rel bool) error {
+	if a.mpv.CurrentRequest().Replay {
+		return a.replaySeek(sec, rel)
+	}
+	return a.mpv.Seek(sec, rel)
+}
 func (a *AppAPI) MpvSetVolume(vol float64, muted bool) error {
 	a.rememberVolume(vol)
 	return a.mpv.SetVolume(vol, muted)

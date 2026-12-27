@@ -75,7 +75,7 @@ type Manager struct {
 const (
 	defaultRefresh = 24 * time.Hour
 	epgRefresh     = 12 * time.Hour
-	guideBack      = 2 * time.Hour
+	guideBack      = MaxCatchupDays * 24 * time.Hour
 	guideAhead     = 24 * time.Hour
 	maxRecent      = 30
 	retryEvery     = 15 * time.Minute
@@ -404,8 +404,11 @@ func (m *Manager) RefreshStale() {
 		_, havePl := m.playlists[s.ID]
 		g, haveG := m.guides[s.ID]
 		m.mu.Unlock()
-		// The guide is also stale when its window is running out.
-		epgStale := m.epgURLOf(s) != "" && (!haveG || now.Sub(time.UnixMilli(s.EpgUpdatedAt)) > epgRefresh || g.To-now.UnixMilli() < int64(6*time.Hour/time.Millisecond))
+		// The guide is also stale when its window is running out, or was
+		// kept with the older short window (no days to replay from).
+		epgStale := m.epgURLOf(s) != "" && (!haveG || now.Sub(time.UnixMilli(s.EpgUpdatedAt)) > epgRefresh ||
+			g.To-now.UnixMilli() < int64(6*time.Hour/time.Millisecond) ||
+			g.From > now.Add(-guideBack).Add(time.Hour).UnixMilli())
 		if !(plStale || !havePl || epgStale) {
 			continue
 		}

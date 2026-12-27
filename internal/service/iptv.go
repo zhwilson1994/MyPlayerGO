@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"path/filepath"
 	"sync"
 	"time"
@@ -49,7 +50,7 @@ func (a *AppAPI) iptvRetarget() {
 // nowPlayingDur is the mini player's length: none for a live channel (its
 // HLS window is not a timeline).
 func nowPlayingDur(s mpv.LiveSnapshot) float64 {
-	if s.Live {
+	if s.Live && !s.Replay {
 		return 0
 	}
 	return s.Duration
@@ -146,6 +147,185 @@ func (a *AppAPI) playChannel(c iptv.Channel, group string) (mpv.LiveSnapshot, er
 		a.iptv().MarkWatched(c.ID, group)
 	}
 	return snap, err
+}
+
+// IptvReplayGuide lists a channel's programmes that can be replayed: the
+// last Days days of its guide, with whether the channel has catch-up.
+func (a *AppAPI) IptvReplayGuide(id string) (iptv.ReplayInfo, error) {
+	info, ok := a.iptv().ReplayInfo(id)
+	if !ok {
+		return iptv.ReplayInfo{}, errors.New(i18n.T("iptv.err.noChannel"))
+	}
+	return info, nil
+}
+
+// IptvReplay plays a past programme of a channel: the one starting at
+// startMs, through the channel's catch-up address.
+func (a *AppAPI) IptvReplay(id, group string, startMs int64) (mpv.LiveSnapshot, error) {
+	c, ok := a.iptv().Channel(id)
+	if !ok {
+		return mpv.LiveSnapshot{}, errors.New(i18n.T("iptv.err.noChannel"))
+	}
+	p, ok := a.iptv().Programme(id, startMs)
+	if !ok {
+		return mpv.LiveSnapshot{}, errors.New(i18n.T("iptv.err.noProgramme"))
+	}
+	if err := replayAllowed(c, p, time.Now().UnixMilli()); err != nil {
+		return mpv.LiveSnapshot{}, err
+	}
+	return a.replayProgramme(c, p, group)
+}
+
+func replayAllowed(c iptv.Channel, p iptv.Programme, now int64) error {
+	days := c.ReplayDays()
+	if days <= 0 {
+		return errors.New(i18n.T("iptv.err.noReplay"))
+	}
+	if p.Stop <= p.Start || p.Start < now-int64(days)*24*3600*1000 {
+		return errors.New(i18n.T("iptv.err.replayExpired"))
+	}
+	if p.Start >= now {
+		return errors.New(i18n.T("iptv.err.noReplay"))
+	}
+	if _, ok := c.CatchupURL(p.Start, p.Stop); !ok {
+		return errors.New(i18n.T("iptv.err.noReplay"))
+	}
+	return nil
+}
+
+// replayProgramme opens p of c from its start through the catch-up address.
+func (a *AppAPI) replayProgramme(c iptv.Channel, p iptv.Programme, group string) (mpv.LiveSnapshot, error) {
+	url, ok := c.CatchupURL(p.Start, p.Stop)
+	if !ok {
+		return mpv.LiveSnapshot{}, errors.New(i18n.T("iptv.err.noReplay"))
+	}
+	liveReset()
+	title := p.Title
+	if title == "" {
+		title = c.Name
+	}
+	snap, err := a.PlayMedia(mpv.PlayRequest{
+		Path:          url,
+		DisplayPath:   url,
+		Title:         title,
+		Live:          true,
+		ChannelID:     c.ID,
+		Replay:        true,
+		ReplayStartMs: p.Start,
+		ReplayStopMs:  p.Stop,
+		ReplayFromMs:  p.Start,
+		UserAgent:     c.UserAgent,
+		Referrer:      c.Referrer,
+	})
+	if err == nil {
+		a.iptv().MarkWatched(c.ID, group)
+	}
+	return snap, err
+}
+
+// replaySeek moves within a replayed programme: the catch-up address is
+// asked for anew from the wanted time (an IPTV catch-up stream can't be
+// seeked inside), and the progress runs on from there.
+func (a *AppAPI) replaySeek(sec float64, rel bool) error {
+	req := a.mpv.CurrentRequest()
+	if !req.Replay || req.ReplayStopMs <= req.ReplayStartMs {
+		return nil
+	}
+	s := a.mpv.Snapshot()
+	from := req.ReplayFromMs
+	if from < req.ReplayStartMs {
+		from = req.ReplayStartMs
+	}
+	cur := float64(from-req.ReplayStartMs)/1000 + s.TimePos
+	target := sec
+	if rel {
+		target = cur + sec
+	}
+	total := float64(req.ReplayStopMs-req.ReplayStartMs) / 1000
+	if target < 0 {
+		target = 0
+	}
+	if target > total-0.3 {
+		target = total - 0.3
+	}
+	if target < 0 {
+		target = 0
+	}
+	startMs := req.ReplayStartMs + int64(math.Round(target*1000))
+	if startMs == from {
+		return nil
+	}
+	c, ok := a.iptv().Channel(req.ChannelID)
+	if !ok {
+		return errors.New(i18n.T("iptv.err.noChannel"))
+	}
+	url, ok := c.CatchupURL(startMs, req.ReplayStopMs)
+	if !ok {
+		return errors.New(i18n.T("iptv.err.noReplay"))
+	}
+	next := req
+	next.Path = url
+	next.DisplayPath = url
+	next.ReplayFromMs = startMs
+	next.StartSec = 0
+	ps := a.playerShell()
+	ps.mu.Lock()
+	host := ps.host
+	ps.mu.Unlock()
+	if host == nil || !a.mpv.Snapshot().Running {
+		return errors.New(i18n.T("iptv.err.noChannel"))
+	}
+	_, err := a.mpv.Launch(next, host.HWND())
+	return err
+}
+
+// replayEnded runs at the end of a replayed programme: the next programme
+// of the channel follows when it has ended too (replayed from its start);
+// when it is on now or later, or the guide ends, the channel's live stream
+// opens.
+func (a *AppAPI) replayEnded(channelID string) {
+	req := a.mpv.CurrentRequest()
+	if !req.Replay || req.ChannelID != channelID {
+		return
+	}
+	c, ok := a.iptv().Channel(channelID)
+	if !ok {
+		return
+	}
+	next, ok := a.iptv().NextProgramme(channelID, req.ReplayStartMs)
+	now := time.Now().UnixMilli()
+	if ok && next.Stop <= now {
+		pc := iptv.Programme{Start: next.Start, Stop: next.Stop, Title: next.Title}
+		if replayAllowed(c, pc, now) == nil {
+			if _, err := a.replayProgramme(c, pc, iptv.KeepContext); err == nil {
+				return
+			}
+		}
+	}
+	_, _ = a.playChannel(c, iptv.KeepContext)
+}
+
+// withReplay puts a replayed programme's snapshot on the programme's own
+// timeline: Duration is the whole programme and TimePos runs from its start
+// even when the loaded catch-up address began later (after a seek).
+func withReplay(s mpv.LiveSnapshot) mpv.LiveSnapshot {
+	if !s.Replay || s.ReplayStopMs <= s.ReplayStartMs {
+		return s
+	}
+	total := float64(s.ReplayStopMs-s.ReplayStartMs) / 1000
+	base := float64(0)
+	if s.ReplayFromMs > s.ReplayStartMs {
+		base = float64(s.ReplayFromMs-s.ReplayStartMs) / 1000
+	}
+	s.Duration = total
+	s.TimePos = base + s.TimePos
+	if s.TimePos > total {
+		s.TimePos = total
+	}
+	if s.TimePos < 0 {
+		s.TimePos = 0
+	}
+	return s
 }
 
 // IptvContextChannels lists the channels of the list the playing channel
@@ -291,6 +471,25 @@ func liveReset() {
 // liveObserve watches every player state of a live channel and starts
 // reconnects; it returns the state as the pages should see it.
 func (a *AppAPI) liveObserve(s mpv.LiveSnapshot) mpv.LiveSnapshot {
+	if s.Live && s.Replay {
+		// A catch-up programme is not a live stream to reconnect: the end
+		// of the programme goes on to the next one or back to live.
+		live.mu.Lock()
+		had := live.st.ChannelID != "" || live.st.State != ""
+		if had {
+			live.gen++
+			live.st = IptvLiveState{}
+			live.phase = ""
+			live.played, live.lastErr = false, ""
+			st := liveStateLocked()
+			live.mu.Unlock()
+			liveBroadcast(st)
+			return s
+		}
+		live.phase = ""
+		live.mu.Unlock()
+		return s
+	}
 	live.mu.Lock()
 	before := live.st
 	if !s.Live || !s.Running || s.ChannelID == "" {
