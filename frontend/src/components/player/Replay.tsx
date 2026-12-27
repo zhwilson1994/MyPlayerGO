@@ -162,6 +162,7 @@ export const GuideCard: React.FC<{ ctl: PlayerController; maxH: number; onClose?
   };
 
   const dayLabel = (i: number) => {
+    if (i === 0) return tr('iptv.player.today');
     const d = new Date(dayStart(now, i));
     return `${d.getMonth() + 1}-${d.getDate()}`;
   };
