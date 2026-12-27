@@ -2520,7 +2520,8 @@ export const SettingsView: React.FC = () => {
               <SettingRow
                 icon="download"
                 label={tr('settings.library.cacheSizeLabel')}
-                meta={`${settings.cacheSizeMb} MB`}
+                meta={tr('settings.library.cacheSizeMeta', { total: settings.cacheSizeMb, forward: settings.cacheSizeMb - Math.floor(settings.cacheSizeMb / 4), back: Math.floor(settings.cacheSizeMb / 4) })}
+                description={tr('settings.library.cacheSizeDesc')}
                 control={<Slider ariaLabel={tr('settings.library.cacheSizeLabel')} min={128} max={2048} step={128} value={settings.cacheSizeMb} onChange={(cacheSizeMb) => updateSettings({ cacheSizeMb })} className="w-[160px]" />}
               />
               <SettingRow

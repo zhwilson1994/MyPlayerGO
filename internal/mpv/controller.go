@@ -691,6 +691,24 @@ type osdDims struct {
 	MB float64 `json:"mb"`
 }
 
+// cacheArgs returns mpv's cache options for a total budget of cacheMb MiB:
+// three quarters buffer what is still to come, one quarter keeps what was
+// just played so that stepping back a few seconds is served from the
+// demuxer cache instead of reading the source again. mpv's default back
+// buffer (50 MiB) does not grow with --demuxer-max-bytes, so without
+// setting it a larger cache only reads further ahead. (The default
+// --demuxer-donate-buffer=yes still lets the back buffer borrow unused
+// forward space, e.g. at the end of a file; the total stays in budget.)
+func cacheArgs(cacheMb int) []string {
+	cacheMb = max(64, cacheMb)
+	backMb := cacheMb / 4
+	return []string{
+		fmt.Sprintf("--demuxer-max-bytes=%dMiB", cacheMb-backMb),
+		fmt.Sprintf("--demuxer-max-back-bytes=%dMiB", backMb),
+		"--cache=yes",
+	}
+}
+
 // Launch plays req in mpv, embedded in the window wid (0: mpv's own window).
 // When mpv already runs in that same window the file is loaded into it,
 // which keeps the picture's surface and avoids a restart.
@@ -749,8 +767,6 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 		"--background-color=#000000",
 		"--input-ipc-server="+pipe,
 		"--title=MyPlayerGO",
-		fmt.Sprintf("--demuxer-max-bytes=%dMiB", max(64, st.Settings.CacheSizeMb)),
-		"--cache=yes",
 		"--volume-max=150",
 		fmt.Sprintf("--volume=%d", startVolume(st.Settings)),
 		// A music file's cover is drawn by the player page (on the
@@ -760,6 +776,7 @@ func (c *Controller) Launch(req PlayRequest, wid uintptr) (LiveSnapshot, error) 
 	if !st.Settings.AudioPassthrough { // takes no filters
 		args = append(args, audioFilters(leveled))
 	}
+	args = append(args, cacheArgs(st.Settings.CacheSizeMb)...)
 	args = append(args, audioOutArgs(st.Settings)...)
 	args = append(args, NoMediaControls()...)
 	args = append(args, subtitleArgs(st.DefaultSubtitleStyle, st.Settings.FallbackFont)...)
