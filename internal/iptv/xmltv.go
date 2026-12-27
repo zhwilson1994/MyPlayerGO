@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"encoding/xml"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -40,11 +41,86 @@ func GuideKey(c Channel) string {
 func normName(s string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(s) {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+		switch {
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
 			b.WriteRune(r)
+		case r == '+':
+			// CCTV5+ and CCTV5plus are the same channel; CCTV5 is another.
+			b.WriteString("plus")
 		}
 	}
 	return b.String()
+}
+
+// nameVariants lists the normalised names a channel can be found by in a
+// guide: the full name, the name without a quality suffix (????4K ->
+// ????) and the short channel name (CCTV-15?? -> cctv15,
+// CCTV-5+???? -> cctv5plus). Guides often know "CCTV15" while the
+// playlist says "CCTV-15??".
+func nameVariants(s string) []string {
+	var out []string
+	add := func(v string) {
+		if v == "" || slices.Contains(out, v) {
+			return
+		}
+		out = append(out, v)
+	}
+	add(normName(s))
+	for i := 0; i < len(out); i++ {
+		c := out[i]
+		for _, suf := range []string{"4k", "8k", "uhd", "???", "??", "??", "hd"} {
+			if !strings.HasSuffix(c, suf) || len(c) <= len(suf) {
+				continue
+			}
+			t := strings.TrimSuffix(c, suf)
+			// "cctv" from "CCTV-4K" is no channel of its own.
+			if isASCII(t) && len(t) <= 5 {
+				continue
+			}
+			add(t)
+		}
+	}
+	for i := 0; i < len(out); i++ {
+		if core := channelCore(out[i]); core != "" {
+			add(core)
+		}
+	}
+	return out
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+// channelCore is the short name of a CCTV/CETV/... channel: the prefix, its
+// number, a trailing plus or the 4K/8K mark.
+func channelCore(n string) string {
+	for _, pre := range []string{"cctv", "cetv", "cgtn", "cgtv", "cdtv", "sctv", "brtv"} {
+		if !strings.HasPrefix(n, pre) {
+			continue
+		}
+		rest := n[len(pre):]
+		i := 0
+		for i < len(rest) && rest[i] >= '0' && rest[i] <= '9' {
+			i++
+		}
+		if i == 0 {
+			return ""
+		}
+		if strings.HasPrefix(rest[i:], "plus") {
+			i += 4
+		}
+		if i < len(rest) && rest[i] == 'k' && i <= 3 {
+			i++
+		}
+		return pre + rest[:i]
+	}
+	return ""
 }
 
 // GuideWant lists what the parser keeps: the playlist's guide keys.
@@ -66,8 +142,10 @@ func WantFor(chs []Channel) GuideWant {
 				w.ids[base] = true
 			}
 		}
-		if n := normName(firstNonEmpty(c.TvgName, c.Name)); n != "" {
-			w.names[n] = true
+		for _, nm := range []string{c.TvgName, c.Name} {
+			for _, v := range nameVariants(nm) {
+				w.names[v] = true
+			}
 		}
 	}
 	return w
@@ -103,8 +181,10 @@ func ParseXMLTV(r io.Reader, want GuideWant, from, to time.Time) (Guide, error) 
 		if want.ids[low] {
 			return "id:" + low
 		}
-		if n := normName(xmlID); n != "" && want.names[n] {
-			return "nm:" + n
+		for _, v := range nameVariants(xmlID) {
+			if want.names[v] {
+				return "nm:" + v
+			}
 		}
 		return ""
 	}
@@ -145,8 +225,15 @@ func ParseXMLTV(r io.Reader, want GuideWant, from, to time.Time) (Guide, error) 
 				continue
 			}
 			for _, nm := range append(ch.Names, ch.ID) {
-				if n := normName(nm); n != "" && want.names[n] {
-					alias[ch.ID] = "nm:" + n
+				matched := ""
+				for _, v := range nameVariants(nm) {
+					if want.names[v] {
+						matched = v
+						break
+					}
+				}
+				if matched != "" {
+					alias[ch.ID] = "nm:" + matched
 					break
 				}
 			}

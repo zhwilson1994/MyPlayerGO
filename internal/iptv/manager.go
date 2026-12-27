@@ -693,8 +693,12 @@ func (m *Manager) guideForLocked(c Channel) []Programme {
 			}
 		}
 	}
-	if n := normName(firstNonEmpty(c.TvgName, c.Name)); n != "" {
-		return g.Programmes["nm:"+n]
+	for _, nm := range []string{c.TvgName, c.Name} {
+		for _, v := range nameVariants(nm) {
+			if list, ok := g.Programmes["nm:"+v]; ok && len(list) > 0 {
+				return list
+			}
+		}
 	}
 	return nil
 }
